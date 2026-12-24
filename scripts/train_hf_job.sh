@@ -45,7 +45,22 @@ cd "$(mktemp -d)"
 tar -xzf "$out/source.tar.gz"
 export TRACKIO_DIR="$PWD/trackio"
 mkdir -p "$TRACKIO_DIR"
-trap 'cp -r "$TRACKIO_DIR" "$out/"' EXIT
+# Trackio writes immutable fragments locally. Copy only closed files to the mount.
+export TRACKIO_STORAGE_MODE=jsonl
+mkdir -p "$out/trackio"
+sync_logs() {
+    (cd "$TRACKIO_DIR" && find inbox -name "*.jsonl" -exec cp -n --parents {} "$out/trackio/" +)
+}
+mkdir -p "$TRACKIO_DIR/inbox"
+while sleep 30; do sync_logs || echo "Trackio sync failed, retrying" >&2; done &
+sync_pid=$!
+finish_logs() {
+    kill "$sync_pid" 2>/dev/null || true
+    wait "$sync_pid" 2>/dev/null || true
+    sync_logs
+    find "$TRACKIO_DIR/inbox" -name "*.jsonl" | wc -l > "$out/trackio/complete"
+}
+trap finish_logs EXIT
 python -m pip install --no-cache-dir 'datasets>=4,<6' 'trackio>=0.47.1,<1'
 python -u src/system_one/train.py --run-name "$run" "$@" --output-dir "$out"
 REMOTE
