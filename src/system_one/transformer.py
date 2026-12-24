@@ -2,7 +2,6 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 from functools import reduce
-from mup import MuReadout
 from torch.nn.functional import scaled_dot_product_attention
 
 class RoPE(nn.Module):
@@ -20,8 +19,8 @@ class RoPE(nn.Module):
     def forward(self, qkv, cu_seqlens=None):
         # Merge Q and K heads for one rotation over [B,T,2H,D] or [C,2H,D].
         qk = qkv[..., :2, :, :].flatten(-3, -2)
-        if qkv.is_cuda:
-            # The Metal flash_attn shim does not expose the Triton submodule.
+        if qkv.is_cuda and cu_seqlens is not None:
+            # Only packed attention requires FlashAttention. Dense batches use native RoPE.
             from flash_attn.layers.rotary import apply_rotary_emb
 
             rotated = apply_rotary_emb(
@@ -155,7 +154,10 @@ class Transformer(nn.Module):
         self.norm = nn.RMSNorm(d_hidden)
         self.varlen = varlen
         self.activation_checkpointing = False
-        readout = MuReadout if use_mup else nn.Linear
+        readout = nn.Linear
+        if use_mup:
+            from mup import MuReadout
+            readout = MuReadout
         self.lm_head = readout(d_hidden, dict_size, bias=False)
 
     def initialize(self, layer_scaling):
