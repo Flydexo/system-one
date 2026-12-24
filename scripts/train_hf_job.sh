@@ -49,7 +49,15 @@ mkdir -p "$TRACKIO_DIR"
 export TRACKIO_STORAGE_MODE=jsonl
 mkdir -p "$out/trackio"
 sync_logs() {
-    (cd "$TRACKIO_DIR" && find inbox -name "*.jsonl" -exec cp -n --parents {} "$out/trackio/" +)
+    (
+        cd "$TRACKIO_DIR"
+        shopt -s nullglob
+        for file in inbox/*/*.jsonl; do
+            [[ -f "$out/trackio/$file" ]] && continue
+            mkdir -p "$out/trackio/${file%/*}" || exit 1
+            cp "$file" "$out/trackio/$file" || exit 1
+        done
+    )
 }
 mkdir -p "$TRACKIO_DIR/inbox"
 while sleep 30; do sync_logs || echo "Trackio sync failed, retrying" >&2; done &
